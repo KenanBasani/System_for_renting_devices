@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">RentingSystem</string>
+    <string-array name="SpinnerCategory">
+        <item>Electronics</item>
+        <item>Tools</item>
+        <item>Sports Equipment</item>
+    </string-array>
 </resources>
