@@ -5,6 +5,7 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/screen_background"
     android:orientation="vertical"
     android:padding="16dp"
     tools:context=".ReservationDetailsActivity">
@@ -85,6 +86,6 @@
         android:id="@+id/btnGoBack"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Go Back"/>
+        android:text="Back to Main Screen"/>
 
 </LinearLayout>

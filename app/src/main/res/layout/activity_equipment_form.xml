@@ -6,11 +6,13 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/screen_background"
     android:orientation="vertical"
     tools:context=".EquipmentFormActivity"
     android:padding="16dp">
 
     <TextView
+        android:id="@+id/tvFormTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Equipment Registration"
