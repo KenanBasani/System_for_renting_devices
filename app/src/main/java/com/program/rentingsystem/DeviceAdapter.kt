@@ -13,7 +13,7 @@ class DeviceAdapter(
     private val onEditClick: ((Device) -> Unit)? = null
 ) : RecyclerView.Adapter<DeviceAdapter.DeviceViewHolder>() {
 
-    private var selectedDeviceId: Int? = null
+    private var selectedDeviceId: String? = null
 
     class DeviceViewHolder(val binding: ItemDeviceBinding) : RecyclerView.ViewHolder(binding.root)
 
@@ -70,7 +70,7 @@ class DeviceAdapter(
         notifyDataSetChanged()
     }
 
-    fun setSelectedDeviceId(deviceId: Int?) {
+    fun setSelectedDeviceId(deviceId: String?) {
         selectedDeviceId = deviceId
         notifyDataSetChanged()
     }

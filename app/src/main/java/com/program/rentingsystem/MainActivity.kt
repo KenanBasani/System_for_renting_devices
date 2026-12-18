@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.widget.SearchView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -17,63 +16,21 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
 
-    private val allDevices = mutableListOf(
-        Device(1, "Bosch Power Drill", occupied = false, price = 10.0, category = Categories.TOOLS),
-        Device(2, "MacBook Pro 14\"", occupied = false, price = 15.0, category = Categories.ELECTRONICS),
-        Device(3, "Mountain Bike", occupied = true, price = 5.0, category = Categories.SPORTS_EQUIPMENT)
-    )
-    private var nextDeviceId = 4
+    // OK so this is Screen 1 (the main hub). Instead of hardcoding devices in a list here,
+    // we create one FirebaseManager object that talks to Firestore for us (check FirebaseManager.kt for how it works).
+    // allDevices starts empty and gets filled from firebase whenever the screen opens/resumes
+    private val firebaseManager = FirebaseManager()
+    private var allDevices: List<Device> = emptyList()
+
+    // we use hasCheckedSeed so fillDevices() only runs the VERY first time the app launches
+    // every other time u come back to MainActivity, onResume just calls loadDevices() directly
+    private var hasCheckedSeed = false
 
     private lateinit var deviceAdapter: DeviceAdapter
 
     private var selectedDevice: Device? = null
     private var currentSearchQuery: String = ""
     private var currentFilterId: Int = R.id.rbAll
-
-    private val equipmentFormLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val data = result.data ?: return@registerForActivityResult
-            val deviceId = data.getIntExtra(EquipmentFormActivity.EXTRA_DEVICE_ID, -1)
-            val name = data.getStringExtra(EquipmentFormActivity.EXTRA_DEVICE_NAME).orEmpty()
-            val categoryName = data.getStringExtra(EquipmentFormActivity.EXTRA_DEVICE_CATEGORY)
-            val description = data.getStringExtra(EquipmentFormActivity.EXTRA_DEVICE_DESCRIPTION).orEmpty()
-
-            if (name.isBlank()) return@registerForActivityResult
-
-            val category = Categories.fromDisplayName(categoryName)
-            val price = category.dailyRate
-
-            if (deviceId == -1) {
-                val newDevice = Device(
-                    id = nextDeviceId++,
-                    name = name,
-                    occupied = false,
-                    price = price,
-                    category = category,
-                    description = description
-                )
-                allDevices.add(newDevice)
-            } else {
-                val index = allDevices.indexOfFirst { it.id == deviceId }
-                if (index >= 0) {
-                    val existing = allDevices[index]
-                    val updated = existing.copy(
-                        name = name,
-                        price = price,
-                        category = category,
-                        description = description
-                    )
-                    allDevices[index] = updated
-                    if (selectedDevice?.id == deviceId) {
-                        updateSelectedDevice(updated)
-                    }
-                }
-            }
-            applyFilters()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,29 +43,52 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        // card tap just selects the device (highlights border + updates bottom bar)
+        // edit button on the card selects it AND opens Screen 2 in "edit" mode with its firestore id
         deviceAdapter = DeviceAdapter(
-            devices = allDevices.toList(),
+            devices = allDevices,
             onSelectClick = { device ->
                 updateSelectedDevice(device)
             },
             onEditClick = { device ->
                 updateSelectedDevice(device)
-                openEquipmentForm(EquipmentFormActivity.MODE_EDIT, device)
+                openEquipmentForm("edit", device.id)
             }
         )
         binding.rvDevices.layoutManager = LinearLayoutManager(this)
         binding.rvDevices.adapter = deviceAdapter
 
+        // add equipment opens Screen 2 in "add" mode with no deviceId since it doesnt exist yet
         binding.btnAddEquipment.setOnClickListener {
-            openEquipmentForm(EquipmentFormActivity.MODE_ADD, null)
+            openEquipmentForm("add", null)
         }
 
+        // bottom button does 2 things depending on if the selected device is free or occupied:
+        // - if nothing is selected -> tell user to pick one first
+        // - if it IS occupied -> ask firebase for its active reservation and jump straight to Screen 3 so u can return/cancel it
+        // - if it is available -> open Screen 2 in "book" mode with its deviceId
         binding.btnBook.setOnClickListener {
             val device = selectedDevice
-            if (device != null && device.occupied) {
-                Toast.makeText(this, "${device.name} is currently occupied", Toast.LENGTH_SHORT).show()
+            if (device == null) {
+                Toast.makeText(this, "Select a device first", Toast.LENGTH_SHORT).show()
+            } else if (device.occupied) {
+                firebaseManager.getActiveReservationByDeviceId(
+                    deviceId = device.id,
+                    onSuccess = { reservation ->
+                        if (reservation != null) {
+                            val intent = Intent(this, ReservationDetailsActivity::class.java)
+                            intent.putExtra("reservationId", reservation.id)
+                            startActivity(intent)
+                        } else {
+                            Toast.makeText(this, "${device.name} is occupied (no active reservation found)", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onError = { msg ->
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
             } else {
-                openEquipmentForm(EquipmentFormActivity.MODE_BOOK, device)
+                openEquipmentForm("book", device.id)
             }
         }
 
@@ -133,25 +113,71 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openEquipmentForm(mode: String, device: Device?) {
-        val intent = Intent(this, EquipmentFormActivity::class.java).apply {
-            putExtra(EquipmentFormActivity.EXTRA_MODE, mode)
-            if (device != null) {
-                putExtra(EquipmentFormActivity.EXTRA_DEVICE_ID, device.id)
-                putExtra(EquipmentFormActivity.EXTRA_DEVICE_NAME, device.name)
-                putExtra(EquipmentFormActivity.EXTRA_DEVICE_CATEGORY, device.category.displayName)
-                putExtra(EquipmentFormActivity.EXTRA_DEVICE_DESCRIPTION, device.description)
-                putExtra(EquipmentFormActivity.EXTRA_DEVICE_OCCUPIED, device.occupied)
-            }
+    // onResume runs right after onCreate AND every single time u come back from Screen 2 or Screen 3
+    // Screen 2/3 just writes to firebase and calls finish(), then onResume here pulls the fresh list automatically
+    override fun onResume() {
+        super.onResume()
+        if (!hasCheckedSeed) {
+            hasCheckedSeed = true
+            firebaseManager.fillDevices(
+                onSuccess = { loadDevices() },
+                onError = { msg ->
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            )
+        } else {
+            loadDevices()
         }
-        equipmentFormLauncher.launch(intent)
+    }
+
+    // pulls every device from firebase, updates allDevices, syncs the bottom bar in case the selected device
+    // was edited/deleted/booked/returned, and re-runs applyFilters() so search + radio filter stay applied
+    private fun loadDevices() {
+        firebaseManager.getAllDevices(
+            onSuccess = { devices ->
+                allDevices = devices
+                val currentSelectedId = selectedDevice?.id
+                if (currentSelectedId != null) {
+                    val refreshed = allDevices.firstOrNull { it.id == currentSelectedId }
+                    if (refreshed != null) {
+                        updateSelectedDevice(refreshed)
+                    } else {
+                        clearSelectedDevice()
+                    }
+                }
+                applyFilters()
+            },
+            onError = { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // because we have firestore now, we ONLY pass "mode" and "deviceId" in the Intent instead of packing
+    // name/category/price/description/occupied. Screen 2 just takes that deviceId and reads the real doc from firebase
+    private fun openEquipmentForm(mode: String, deviceId: String?) {
+        val intent = Intent(this, EquipmentFormActivity::class.java)
+        intent.putExtra("mode", mode)
+        if (deviceId != null) {
+            intent.putExtra("deviceId", deviceId)
+        }
+        startActivity(intent)
     }
 
     private fun updateSelectedDevice(device: Device) {
         selectedDevice = device
         binding.tvSelectedDevice.text = device.name
         binding.tvTotalPrice.text = String.format(Locale.US, "%.2f€ / day", device.price)
+        binding.btnBook.text = if (device.occupied) "View Reservation" else "Book"
         deviceAdapter.setSelectedDeviceId(device.id)
+    }
+
+    private fun clearSelectedDevice() {
+        selectedDevice = null
+        binding.tvSelectedDevice.text = "No equipment selected"
+        binding.tvTotalPrice.text = "0.00€ / day"
+        binding.btnBook.text = "Book"
+        deviceAdapter.setSelectedDeviceId(null)
     }
 
     private fun applyFilters() {

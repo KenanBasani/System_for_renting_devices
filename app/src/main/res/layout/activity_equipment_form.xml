@@ -65,6 +65,15 @@
             android:id="@+id/btnReserve"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Confirm Reservation"/>
+            android:text="Confirm Reservation"
+            android:layout_marginBottom="8dp"/>
+<!--    DELETE BUTTON (only shown in edit mode)-->
+    <Button
+        android:id="@+id/btnDeleteEquipment"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="@color/status_occupied"
+        android:text="Delete Equipment"
+        android:visibility="gone" />
 
 </LinearLayout>
