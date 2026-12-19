@@ -78,7 +78,7 @@ class FirebaseManager {
                             ),
                             Device(
                                 name = "Mountain Bike",
-                                occupied = true,
+                                occupied = false,
                                 price = Categories.SPORTS_EQUIPMENT.dailyRate,
                                 category = Categories.SPORTS_EQUIPMENT,
                                 description = "29-inch aluminum trail bike with helmet"
@@ -279,7 +279,9 @@ class FirebaseManager {
                     category = device.category,
                     description = device.description,
                     days = days,
-                    totalPayment = device.price * days,
+//                    CHANGED THE LAST CALC WITH THIS ONE TO INCLUDE POLYMORPHISM
+//                    equipment.calculatePayment(days) ---- THIS WAS THE PART I CHANGED
+                    totalPayment = device.category.equipment.calculatePayment(days),
                     status = "Reserved"
                 )
 
